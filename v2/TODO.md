@@ -1,0 +1,1 @@
+fonction verif tab de vide via index et verif de #

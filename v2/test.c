@@ -1,0 +1,492 @@
+// bibliothèques
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdbool.h>
+#include <termios.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <string.h>
+
+// defition de taille de tableaux
+#define TAILLE 12
+#define TAILLE_MAX 1000
+
+
+// constantes
+const char MUR = '#';
+const char CAISSE = '$';
+const char CIBLE = '.';
+const char SOKOBAN = '@';
+const char AUTRES_CASES = ' ';
+const char CAISSE_CIBLE = '*';
+const char SOKO_CIBLE = '+';
+
+
+// actions possibles
+const char QUITTER = 'x';
+const char REJOUER = 'r';
+const char ZOOM = '+';
+const char DEZOOM = '-';
+
+//déplacements tab_deplacement
+
+const char GAUCHE='g';
+const char HAUT='h';
+const char BAS='b';
+const char DROITE='d';
+const char CAISSE_GAUCHE='G';
+const char CAISSE_HAUT='H';
+const char CAISSE_BAS='B';
+const char CAISSE_DROITE='D';
+
+
+// definition tableau
+typedef char t_plateau[TAILLE][TAILLE];
+typedef char t_tabDeplacement[1000];
+
+// procédures
+void chargerPartie(t_plateau plateau, char fichier[]);
+void afficherPlateau(t_plateau plateau, int compteur, int indiceZoom, char nom_fichier[50]);
+void enregistrerPartie(t_plateau plateau, char fichier[]);
+
+void recupCoordsSoko(t_plateau plateau, int *ligneSoko, int *colonneSoko);
+void deplacer(t_plateau plateau, char touche, int *lSoko, int *cSoko,int *compteur, int *indiceZoom);
+void menu(int compteur, char nomFichier[50]);
+void recommencer(t_plateau plateauJeu, char nom_fichier[30], int compteur, int indiceZoom);
+void abandon(t_plateau plateauJeu, char nom_fichier[30]);
+
+void enregistrerDeplacements(t_tabDeplacement t, int nb, char fic[]);
+void remplirTab(t_tabDeplacement tab);
+void rentrerCoord(char deplacement, char touche, t_tabDeplacement tableauDep, int compteur);
+
+
+// fonctions
+int kbhit(); //lectrure de touches
+bool gagne(t_plateau plateau); // gagné ou non
+
+// definitions fonctions
+
+// fonction principale
+int main(){
+    char nom_fichier[30]; //le fichier à charger
+    t_plateau plateauJeu;//le plateau de jeu
+    t_tabDeplacement tabDep;
+    char touche = '\0';//la touche pressée
+    int ligneSoko=0, colonneSoko=0, compteur=0, indiceZoom=1; //coordsSoko/compteur/zoom
+
+    // programme
+    printf("charger un fichier (sans extension): ");
+    scanf("%s", nom_fichier);
+
+    strcat(nom_fichier, ".sok"); //ajout de l'extension .sok
+
+    chargerPartie(plateauJeu, nom_fichier); //chargement du fichier
+
+    afficherPlateau(plateauJeu, compteur, indiceZoom, nom_fichier); //affichage du plateau
+    
+    // reécupérations des coordonnées du sokoban
+    recupCoordsSoko(plateauJeu, &ligneSoko, &colonneSoko);
+
+    //
+    remplirTab(tabDep);
+    
+
+    //tant que x pas pressé et que le tableau est non gagant
+    while (touche != QUITTER && !gagne(plateauJeu)) {
+        
+
+        if (kbhit()){
+            touche = getchar();
+
+            // si la touche est z,q,s ou d
+            if (touche == 'z' || touche == 'q' || touche == 's' || touche == 'd'){
+               // déplacement a effectuer ou non
+                deplacer(plateauJeu, touche, &ligneSoko, &colonneSoko, &compteur, &indiceZoom);
+
+                //raffraichissement du plateau
+                afficherPlateau(plateauJeu, compteur, indiceZoom, nom_fichier);
+
+                //verification du plateau gagnant ou non
+                gagne(plateauJeu);
+            }
+            else if (touche == 'r'){ //si r est pressé
+                compteur = 0; //réinitialisation du compteur
+                indiceZoom = 1; //réinitialisation du zoom
+                //recommencer la partie
+                recommencer(plateauJeu, nom_fichier, compteur, indiceZoom);
+                //recuperation des coords
+                recupCoordsSoko(plateauJeu, &ligneSoko, &colonneSoko);
+                
+                
+            }
+            else if (touche == 'x'){ //si x est pressé
+                abandon(plateauJeu, nom_fichier); //abandon de partie
+            }
+
+            else if (touche== '+'){
+                if (indiceZoom<3){
+                    indiceZoom++;
+                    afficherPlateau(plateauJeu, compteur, indiceZoom, nom_fichier);
+                }
+            }
+
+            else if (touche== '-'){
+                if (indiceZoom>1){
+                    indiceZoom--;
+                    afficherPlateau(plateauJeu, compteur, indiceZoom, nom_fichier);
+                }
+            }
+        }
+    }
+    if (gagne(plateauJeu)){//si le plateau est gagnant
+    printf("vous avez gagné !"); 
+    printf("\n");
+    }
+    return 0;//fin du main
+    
+}
+//  fonction lecture clavier
+int kbhit(){
+    // la fonction retourne :
+    // 1 si un caractere est present
+    // 0 si pas de caractere présent
+    int unCaractere = 0;
+    struct termios oldt, newt;
+    int ch;
+    int oldf;
+
+    // mettre le terminal en mode non bloquant
+    tcgetattr(STDIN_FILENO, &oldt);
+    newt = oldt;
+    newt.c_lflag &= ~(ICANON | ECHO);
+    tcsetattr(STDIN_FILENO, TCSANOW, &newt);
+    oldf = fcntl(STDIN_FILENO, F_GETFL, 0);
+    fcntl(STDIN_FILENO, F_SETFL, oldf | O_NONBLOCK);
+
+    ch = getchar();
+
+    // restaurer le mode du terminal
+    tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
+    fcntl(STDIN_FILENO, F_SETFL, oldf);
+
+    if (ch != EOF){
+        ungetc(ch, stdin);
+        unCaractere = 1;
+    }
+    return unCaractere;
+}
+
+//
+/// verificaion plateau gagnant
+bool gagne(t_plateau plateau){
+    //parcours de lignes
+    bool gagne = true;
+    for (int ligne = 0; ligne < TAILLE; ligne++){      
+        //parcours de colonnes
+        for (int colonne = 0; colonne < TAILLE; colonne++){ 
+            
+            //verification s'il reste des caisses non plaçées
+            if (plateau[ligne][colonne] ==CAISSE){
+                gagne=false; // plateau non gagnant
+            }
+            
+        }
+    }
+    return gagne; // renvoie si le plateau est gagnant ou non
+}
+
+
+
+//définitions des procedures
+
+
+//enregistrement des deplacements
+
+void enregistrerDeplacements(t_tabDeplacement t, int nb, char fic[]){
+    FILE * f;
+
+    f = fopen(fic, "w");
+    fwrite(t,sizeof(char), nb, f);
+    fclose(f);
+}
+//remplissage du tableau
+void remplirTab(t_tabDeplacement tab){
+    int i;
+    for (i=0; i<TAILLE_MAX; i++){
+        tab[i] = ' ';
+    }
+}
+
+//
+void rentrerCoord(char deplacement, char touche, t_tabDeplacement tableauDep, int compteur){
+     switch (touche){
+        case 'z': 
+            tableauDep[compteur] = HAUT;//on monte de 1 dans le tableau 
+            break;
+        case 'q': 
+            tableauDep[compteur] = GAUCHE;//on descend de 1 dans le tableau
+            break;
+        case 's':
+            tableauDep[compteur]=BAS;//on va a gauche de 1 dans le tableau
+            break;
+        case 'd': 
+            tableauDep[compteur]=DROITE;// on va droite de 1 dans le tableau
+            break;
+    }
+}
+
+
+/////charger la partie
+void chargerPartie(t_plateau plateau, char fichier[]){
+    FILE *f;
+    char finDeLigne;
+
+    f = fopen(fichier, "r");
+    if (f == NULL){
+        printf("ERREUR SUR FICHIER \n");
+        exit(EXIT_FAILURE);
+    }
+    else {
+        for (int ligne = 0; ligne < TAILLE; ligne++){
+            for (int colonne = 0; colonne < TAILLE; colonne++)
+            {
+                fread(&plateau[ligne][colonne], sizeof(char), 1, f);
+            }
+            fread(&finDeLigne, sizeof(char), 1, f);
+        }
+        fclose(f);
+    }
+}
+
+//
+/////enregistrer la partie
+void enregistrerPartie(t_plateau plateau, char fichier[])
+{
+    FILE *f;
+    char finDeLigne = '\n';
+
+    f = fopen(fichier, "w");
+    for (int ligne = 0; ligne < TAILLE; ligne++)
+    {
+        for (int colonne = 0; colonne < TAILLE; colonne++)
+        {
+            fwrite(&plateau[ligne][colonne], sizeof(char), 1, f);
+        }
+        fwrite(&finDeLigne, sizeof(char), 1, f);
+    }
+    fclose(f);
+}
+
+//
+/////menu
+void menu(int compteur, char nomFichier[50]){
+    printf("-----------------------------\n");
+    printf("%22s", "MENU PRINCIPAL\n");//centrage de "MENU PRINCIPAL"
+    printf("-----------------------------\n");
+    printf("Nom du fichier : %s\n", nomFichier);
+    printf("-----------------------------\n");
+    printf("Touche gauche : 'q'\n");
+    printf("Touche droite : 'd'\n");
+    printf("Touche haut : 'z'\n");
+    printf("Touche bas : 's'\n");
+    printf("Recommencer la partie : 'r'\n");
+    printf("Quitter le jeu : 'x'\n");
+    printf("Zoom : '+'\n");
+    printf("Dézoom : '-'\n");
+    printf("Retour en arrière : 'u\n");
+    printf("-----------------------------\n");
+    printf("compteur : %d\n", compteur);// zone du compteur de deplacement
+    printf("-----------------------------\n");
+
+}
+
+//
+/////afficher le plateau
+void afficherPlateau(t_plateau plateau, int compteur, int indiceZoom, char nom_fichier[50]){
+    int repLig, repCol;//nbr de rep du charactère
+    system("clear"); //effacement du terminal
+    menu(compteur, nom_fichier);
+
+    //parcours de lignes
+    for (int ligne = 0; ligne < TAILLE; ligne++){
+        //repetition de lignes
+        for (repLig = 0; repLig < indiceZoom; repLig++){
+            //parcours de colonnes
+            for (int colonne = 0; colonne < TAILLE; colonne++){
+                //repetition de colonnes
+                 for (repCol = 0; repCol < indiceZoom; repCol++){
+            //si le caractère est un Soko sur cible
+
+                    if (plateau[ligne][colonne] == SOKO_CIBLE){ 
+                        printf("@");//afficher le sokoban
+                    }
+            //sinon si le caractère est une caisse sur cible
+                    else if (plateau[ligne][colonne] == CAISSE_CIBLE){
+                        printf("$");//afficher une caisse
+                    }
+                    //sinon
+                    else{
+                        printf("%c", plateau[ligne][colonne]); //affichage du caractère
+                    }
+                    
+                
+                }
+                
+            }
+            printf("\n");//retour a la ligne
+        }
+    }
+}
+
+//
+/////récuperer les coords du sokoban
+void recupCoordsSoko(t_plateau plateau, int *ligneSoko, int *colonneSoko){
+    //parcours de lignes
+    for (int ligne = 0; ligne < TAILLE; ligne++){
+        //parcours de colonnes
+        for (int colonne = 0; colonne < TAILLE; colonne++){
+            //si les coordonnées sont celles du sokoban (aussi sur cible)
+            if (plateau[ligne][colonne] == SOKOBAN || plateau[ligne][colonne] == SOKO_CIBLE){
+                *ligneSoko = ligne; //enregistrement de la ligne du sokoban
+                *colonneSoko = colonne;// enregistrement de la colonne du soko
+            }
+        }
+    }
+}
+
+//
+/////deplacement
+void deplacer(t_plateau plateau, char touche, int *lSoko, int *cSoko, int *compteur, int *indiceZoom){
+    int depLig = 0; 
+    int depCol = 0;
+    
+    // chiffra à ajouter aux coordonées du sokoban
+    int ligSuiv, colSuiv;// coords position devant le joueur
+    int ligSuiv2, colSuiv2;// coords  2eme position devant le joueur
+    
+    char posSuiv; // position suivant le sokoban
+    char posSuiv2;// position deux fois après le sokoban
+
+    switch (touche){
+        case 'z': 
+            depLig--; //on monte de 1 dans le tableau 
+            break;
+        case 'q': 
+            depCol--; //on descend de 1 dans le tableau
+            break;
+        case 's': 
+            depLig++;//on va a gauche de 1 dans le tableau
+            break;
+        case 'd': 
+            depCol++; // on va droite de 1 dans le tableau
+            break;
+    }
+
+    //mise a jour des coordonnées suivant le sokoban
+    ligSuiv = *lSoko + depLig;
+    colSuiv = *cSoko + depCol;
+    ligSuiv2 = *lSoko + (depLig * 2);
+    colSuiv2 = *cSoko + (depCol * 2);
+
+    //on récupère las position suivant le sokoban apres la touche pressé
+    posSuiv = plateau[ligSuiv][colSuiv];
+    //si la position suivant le sokoban n'est pas une caise (sur cible)
+    if (posSuiv == CAISSE || posSuiv == CAISSE_CIBLE){
+        //on récupère la position deux fois après le sokoban après la touche pressé
+        posSuiv2 = plateau[ligSuiv2][colSuiv2];
+    }
+
+    //si la position suivant le sokoban est un espace ou une cible
+    if (posSuiv == AUTRES_CASES || posSuiv == CIBLE){
+        
+        //si la position suivant le sokoban est une cible
+        if (posSuiv == CIBLE){ 
+            //la position suivante devient un sokban sur cible
+            plateau[ligSuiv][colSuiv] = SOKO_CIBLE;
+        }
+        else{
+            //la position suivante devient un sokban
+             plateau[ligSuiv][colSuiv] = SOKOBAN;
+        }
+
+        //si la position avant de bouger est un soko sur cible
+        if (plateau[*lSoko][*cSoko] == SOKO_CIBLE){
+            //la position devient une cible
+            plateau[*lSoko][*cSoko] = CIBLE;
+        }
+        else{
+            //la position devient un espace
+            plateau[*lSoko][*cSoko] = AUTRES_CASES;
+        }
+
+        // mise a jour de la posiiton du sokoban pour le prochain deplacement
+        *lSoko = ligSuiv;
+        *cSoko = colSuiv;
+        (*compteur)++;
+    }
+
+    //sinon si la position suivante est une caisse(sur cible)
+    else if (posSuiv == CAISSE || posSuiv == CAISSE_CIBLE){
+        
+        //si la position 2fois suivante n'est pas un mur, une caisse(sur cible)
+        if (posSuiv2 != MUR && posSuiv2 != CAISSE && posSuiv2 != CAISSE_CIBLE){
+        
+            // si la position suivant la caisse est une cible 
+            if (posSuiv2 == CIBLE)
+                plateau[ligSuiv2][colSuiv2] = CAISSE_CIBLE;
+            else 
+                plateau[ligSuiv2][colSuiv2] = CAISSE;
+
+            // déplacement du sokoban après la caisse(sur cible)
+            //si la position suivante est une caisse sur cible
+            if (posSuiv == CAISSE_CIBLE)
+                plateau[ligSuiv][colSuiv] = SOKO_CIBLE; //sokoban sur cible
+            else
+                plateau[ligSuiv][colSuiv] = SOKOBAN;//sinon sokoban
+
+            // la position avant le sokoban
+            if (plateau[*lSoko][*cSoko] == SOKO_CIBLE) //si soko sur cible
+                plateau[*lSoko][*cSoko] = CIBLE;// devient cible 
+            else
+                plateau[*lSoko][*cSoko] = AUTRES_CASES;// devient vide
+
+            // modification des données du soko
+            *lSoko = ligSuiv; //nouvel indice de ligne du sokoban
+            *cSoko = colSuiv;//nouvel indice de colonne du sokoban
+            (*compteur)++;//incrémentation du compteur
+        }
+    }
+}
+
+//
+////recommencer partie
+void recommencer(t_plateau plateauJeu, char nom_fichier[30], int compteur, int indiceZoom){
+    char rep=' '; //caractère de réponse
+    printf("Souhaitez-vous recommencer ? (oui:o/non:n puis entrer)");
+    scanf("%c", &rep); //lecture de la réponse
+    if (rep=='o'){ //si l'utilisateur recommence
+        chargerPartie(plateauJeu, nom_fichier); //rechargement du plateau
+        afficherPlateau(plateauJeu, compteur, indiceZoom, nom_fichier); //affichage du plateau
+    }
+    
+  
+}
+//
+//abandon de partie
+void abandon(t_plateau plateauJeu, char nom_fichier[30]){
+    char rep;// 1ere réponse
+    char nouveau_fichier[30]; //nouveau fichier à enregistrer
+
+    printf("souhaitez-vous sauvegarder ? (oui:o/non:n puis entrer) :");
+    scanf(" %c",&rep); //lecture de la reponse
+    printf("\n");
+
+    if (rep == 'o'){ // si l'utilisateur veut sauvegarder
+   
+    printf("quel est le nom du fichier ? : ");
+    scanf("%s", nouveau_fichier);
+    strcat(nouveau_fichier, ".sok");//lecture du nom du fichier
+    enregistrerPartie(plateauJeu, nouveau_fichier);
+    }  
+
+}

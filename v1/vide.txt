@@ -1,0 +1,58 @@
+if (strcmp(&touche, &HAUT) == 0)
+    {
+        if (plateau[ligneSoko][colonneSoko - 1] != MUR)
+        {
+            if (plateau[ligneSoko][colonneSoko - 1] == CAISSE)
+            {
+                verifCaisseHaut(plateau, ligneSoko, colonneSoko - 1);
+            }
+            else
+            {
+                plateau[ligneSoko][colonneSoko] = plateau[ligneSoko][colonneSoko - 1];
+            }
+        }
+    }
+
+    if (strcmp(&touche, &BAS) == 0)
+    {
+        if (plateau[ligneSoko][colonneSoko + 1] != MUR)
+        {
+            if (plateau[ligneSoko][colonneSoko + 1] == CAISSE)
+            {
+                verifCaisseBas(plateau, ligneSoko, colonneSoko + 1);
+            }
+            else
+            {
+                plateau[ligneSoko][colonneSoko] = plateau[ligneSoko][colonneSoko + 1];
+            }
+        }
+    }
+    if (strcmp(&touche, &GAUCHE) == 0)
+    {
+        if (plateau[ligneSoko - 1][colonneSoko] != MUR)
+        {
+            if (plateau[ligneSoko - 1][colonneSoko] == CAISSE)
+            {
+                verifCaisseBas(plateau, ligneSoko - 1, colonneSoko);
+            }
+            else
+            {
+                plateau[ligneSoko][colonneSoko] = plateau[ligneSoko - 1][colonneSoko];
+            }
+        }
+    }
+    if (strcmp(&touche, &GAUCHE) == 0)
+    {
+        if (plateau[ligneSoko + 1][colonneSoko] != MUR)
+        {
+            if (plateau[ligneSoko + 1][colonneSoko] == CAISSE)
+            {
+                verifCaisseBas(plateau, ligneSoko + 1, colonneSoko);
+            }
+            else
+            {
+                plateau[ligneSoko][colonneSoko] = plateau[ligneSoko + 1][colonneSoko];
+            }
+        }
+    }
+}
